@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Royal Valentine 👑</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:radial-gradient(circle at top,#2c0d3f,#0b0214);font-family: Arial, Helvetica, system-ui, sans-serif;color:#fff}
+.card{width:94%;max-width:560px;padding:28px;border-radius:24px;background:rgba(255,255,255,.08);backdrop-filter:blur(16px);border:1px solid rgba(255,215,0,.25)}
+h1{font-family: Arial, Helvetica, system-ui, sans-serif;color:gold;margin:0 0 10px}
+.small{opacity:.8;font-size:.9rem}
+.box{background:rgba(255,255,255,.1);padding:14px;border-radius:14px;margin:10px 0}
+textarea,input{width:100%;border-radius:12px;border:none;outline:none;padding:10px;margin-top:8px}
+button{width:100%;border-radius:12px;border:none;padding:10px;margin-top:10px;font-weight:600;background:linear-gradient(135deg,gold,#ffd98a);color:#2b0a3d;cursor:pointer}
+.row{display:flex;gap:8px}
+.chat{max-height:260px;overflow:auto}
+.msg{padding:8px 10px;border-radius:12px;margin:6px 0;background:rgba(255,255,255,.12)}
+.msg.me{background:rgba(255,215,0,.25)}
+hr{border:none;border-top:1px solid rgba(255,255,255,.15);margin:14px 0}
+</style>
+</head>
+<body>
+<div class="card" id="app"></div>
+<script>
+/************ CONFIG ************/
+const ADMIN_PASSWORD = "mightyRIADUS"; // admin password
+// 🔥 Replace with your Firebase web config
+const firebaseConfig = { apiKey:"PASTE", authDomain:"PASTE", projectId:"PASTE" };
+/********************************/
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+const DAYS = {
+  "7-2":"Rose Day",
+  "8-2":"Propose Day",
+  "9-2":"Chocolate Day",
+  "10-2":"Teddy Day",
+  "12-2":"Hug Day",
+  "13-2":"Kiss Day",
+  "14-2":"Valentine’s Day"
+};
+
+const app=document.getElementById('app');
+const params=new URLSearchParams(location.search);
+const isAdmin=params.get('admin')==='1';
+const today=new Date();
+const todayKey=`${today.getDate()}-${today.getMonth()+1}`;
+
+// -------- AUTH --------
+if(isAdmin && !sessionStorage.getItem('admin')){
+  app.innerHTML=`<h1>👑 Admin</h1><input id=pw type=password placeholder='Password'><button onclick=login()>Enter</button>`;
+}else if(isAdmin){ adminPanel(); }
+else{ userView(); }
+
+function login(){
+  if(document.getElementById('pw').value===ADMIN_PASSWORD){ sessionStorage.setItem('admin','1'); adminPanel(); }
+  else alert('Access denied');
+}
+
+// -------- ADMIN PANEL: set blank messages --------
+function adminPanel(){
+  let html=`<h1>👑 Valentine Week Messages</h1><p class=small>Leave blank if you want. Save anytime.</p>`;
+  for(const k in DAYS){
+    html+=`<div class=box><strong>${DAYS[k]} (${k})</strong>
+      <textarea id=msg-${k} placeholder='Write message (optional)'></textarea>
+      <button onclick=saveMsg('${k}')>Save</button></div>`;
+  }
+  app.innerHTML=html;
+  for(const k in DAYS){ db.collection('messages').doc(k).get().then(d=>{ if(d.exists) document.getElementById('msg-'+k).value=d.data().text||''; }); }
+}
+function saveMsg(k){ const t=document.getElementById('msg-'+k).value||''; db.collection('messages').doc(k).set({text:t}); alert('Saved'); }
+
+// -------- USER VIEW --------
+function userView(){
+  if(!DAYS[todayKey]){ app.innerHTML=`<h1>👑 Secret</h1><p>Visit during Valentine’s Week.</p>`; return; }
+  Promise.all([
+    db.collection('locks').doc(todayKey).get(),
+    db.collection('messages').doc(todayKey).get()
+  ]).then(([lockSnap,msgSnap])=>{
+    const text = msgSnap.exists ? (msgSnap.data().text||'') : '';
+    app.innerHTML=`<h1>${DAYS[todayKey]}</h1>
+      <div class=box>${text||'<em>Message will appear here.</em>'}</div>
+      <div class=box>
+        <strong>Reply</strong>
+        <textarea id=reply placeholder='Write a reply'></textarea>
+        <button onclick=sendReply()>Send Reply</button>
+      </div>
+      <hr>
+      <div class=box>
+        <strong>Chat</strong>
+        <div id=chat class=chat></div>
+        <div class=row>
+          <input id=chatName placeholder='Your name'>
+          <input id=chatText placeholder='Message'>
+        </div>
+        <button onclick=sendChat()>Send</button>
+        <p class=small>Text chat only. For calls, add a Meet/Zoom link if you wish.</p>
+      </div>`;
+    if(lockSnap.exists){ document.getElementById('reply').disabled=true; }
+    listenChat();
+  });
+}
+
+function sendReply(){
+  const t=document.getElementById('reply').value.trim(); if(!t) return;
+  db.collection('replies').add({ day:todayKey, text:t, time:new Date() })
+    .then(()=>db.collection('locks').doc(todayKey).set({time:new Date()}))
+    .then(()=>alert('Reply sent'));
+}
+
+// -------- CHAT (TEXT) --------
+function listenChat(){
+  db.collection('chat').orderBy('time').limit(100).onSnapshot(s=>{
+    const box=document.getElementById('chat'); if(!box) return; box.innerHTML='';
+    s.forEach(d=>{
+      const m=d.data(); const div=document.createElement('div');
+      div.className='msg'+(m.me?' me':''); div.textContent=`${m.name}: ${m.text}`; box.appendChild(div);
+    }); box.scrollTop=box.scrollHeight;
+  });
+}
+function sendChat(){
+  const name=document.getElementById('chatName').value||'Anon';
+  const text=document.getElementById('chatText').value.trim(); if(!text) return;
+  db.collection('chat').add({name,text,time:new Date()}); document.getElementById('chatText').value='';
+}
+</script>
+</body>
+</html>
+
